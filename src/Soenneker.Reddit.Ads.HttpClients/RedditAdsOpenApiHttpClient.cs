@@ -13,6 +13,8 @@ namespace Soenneker.Reddit.Ads.HttpClients;
 
 public sealed class RedditAdsOpenApiHttpClient : IRedditAdsOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(RedditAdsOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -26,7 +28,7 @@ public sealed class RedditAdsOpenApiHttpClient : IRedditAdsOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(RedditAdsOpenApiHttpClient), (config: _config, baseUrl: _config["Reddit:Ads:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Reddit:Ads:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Reddit:Ads:AccessToken");
             string authHeaderName = state.config["Reddit:Ads:AuthHeaderName"] ?? "Authorization";
@@ -46,11 +48,11 @@ public sealed class RedditAdsOpenApiHttpClient : IRedditAdsOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(RedditAdsOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(RedditAdsOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
