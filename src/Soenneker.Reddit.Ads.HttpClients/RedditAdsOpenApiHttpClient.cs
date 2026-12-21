@@ -13,12 +13,12 @@ namespace Soenneker.Reddit.Ads.HttpClients;
 
 public sealed class RedditAdsOpenApiHttpClient : IRedditAdsOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(RedditAdsOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private readonly string _httpClientCacheKey = CreateCacheKey();
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://ads-api.reddit.com/api/v3";
+    private static readonly Uri _prodBaseAddress = new("https://ads-api.reddit.com/api/v3/");
 
     public RedditAdsOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -28,22 +28,33 @@ public sealed class RedditAdsOpenApiHttpClient : IRedditAdsOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Reddit:Ads:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Reddit:Ads:AccessToken");
-            string authHeaderName = state.config["Reddit:Ads:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Reddit:Ads:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Reddit:Ads:ClientBaseUrl"];
+            if (baseUrl is not null && (!baseUrl.EndsWith('/') || baseUrl.EndsWith("//", StringComparison.Ordinal)))
+                baseUrl = string.Concat(baseUrl.AsSpan().TrimEnd('/'), "/");
+
+            var apiKey = config.GetStringStrict("Reddit:Ads:AccessToken");
+            string authHeaderName = config["Reddit:Ads:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Reddit:Ads:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl.TrimEnd('/') + "/"),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
                 }
             };
         }, cancellationToken);
+    }
+
+    private static string CreateCacheKey()
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        Guid.NewGuid().TryWriteBytes(bytes);
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
